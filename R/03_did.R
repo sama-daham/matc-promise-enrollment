@@ -18,10 +18,10 @@ did_data <- panel |>
   filter(DISTRICT_NAME %in% c("Milwaukee", comparison)) |>
   mutate(promise = as.numeric(DISTRICT_NAME == "Milwaukee" & class_of == 2016))
 
-run_did <- function(outcome) {
+run_did <- function(outcome, data = did_data) {
   model <- lm(reformulate(c("promise", "factor(DISTRICT_NAME)",
                             "factor(class_of)"), outcome),
-              data = did_data, weights = grads)
+              data = data, weights = grads)
   unname(round(coef(model)["promise"], 1))
 }
 
@@ -47,13 +47,20 @@ jumps <- panel |>
   group_by(DISTRICT_CODE, DISTRICT_NAME) |>
   filter(n() == 6, min(grads) >= 200) |>
   summarise(jump = two_rate[class_of == 2016] - mean(two_rate[class_of < 2016]),
+            jump_four = four_rate[class_of == 2016] - mean(four_rate[class_of < 2016]),
+            jump_any = any_rate[class_of == 2016] - mean(any_rate[class_of < 2016]),
             .groups = "drop") |>
   arrange(desc(jump))
 
-milwaukee <- jumps$jump[jumps$DISTRICT_NAME == "Milwaukee"]
+# p-value: share of districts with a change at least as big as Milwaukee's
+is_mke <- jumps$DISTRICT_NAME == "Milwaukee"
+p_value <- function(x) round(mean(abs(x) >= abs(x[is_mke])), 2)
+
 cat("Districts compared:", nrow(jumps), "\n")
-cat("Milwaukee's rank:", sum(jumps$jump >= milwaukee), "\n")
-cat("Permutation p-value:", round(mean(abs(jumps$jump) >= abs(milwaukee)), 3), "\n")
+cat("Milwaukee's rank (two-year):", sum(jumps$jump >= jumps$jump[is_mke]), "\n")
+results$p_value <- c(p_value(jumps$jump), p_value(jumps$jump_four),
+                     p_value(jumps$jump_any))
+print(results)
 print(head(jumps, 5))
 
 chart <- ggplot(jumps, aes(jump, fill = DISTRICT_NAME == "Milwaukee")) +
@@ -70,3 +77,8 @@ chart <- ggplot(jumps, aes(jump, fill = DISTRICT_NAME == "Milwaukee")) +
 
 print(chart)
 ggsave("output/chart2_permutation.png", chart, width = 7, height = 4.5, bg = "white")
+
+# --- 3. Robustness: drop one comparison district at a time --------------
+drop_one <- sapply(comparison, function(d)
+  run_did("two_rate", filter(did_data, DISTRICT_NAME != d)))
+print(drop_one)
